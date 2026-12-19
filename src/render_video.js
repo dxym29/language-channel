@@ -35,6 +35,50 @@ function filterPath(file) {
   return path.resolve(file).replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 }
 
+function makeBackground(file) {
+  const width = 540, height = 960;
+  const pixels = Buffer.alloc(width * height * 3);
+  const set = (x, y, color) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = (y * width + x) * 3;
+    pixels[i] = color[0]; pixels[i + 1] = color[1]; pixels[i + 2] = color[2];
+  };
+  const rect = (x1, y1, x2, y2, color) => {
+    for (let y = Math.max(0,y1); y < Math.min(height,y2); y++)
+      for (let x = Math.max(0,x1); x < Math.min(width,x2); x++) set(x,y,color);
+  };
+  const circle = (cx, cy, radius, color) => {
+    for (let y = cy-radius; y <= cy+radius; y++)
+      for (let x = cx-radius; x <= cx+radius; x++)
+        if ((x-cx)*(x-cx)+(y-cy)*(y-cy) <= radius*radius) set(x,y,color);
+  };
+  for (let y=0; y<height; y++) {
+    const t=y/height;
+    const c=[Math.round(17+15*t),Math.round(27+20*t),Math.round(48+30*t)];
+    rect(0,y,width,y+1,c);
+  }
+  rect(22,90,518,710,[31,47,70]);
+  rect(34,102,506,698,[39,59,85]);
+  // Speech-card accents
+  rect(70,150,470,154,[79,150,190]);
+  // Character A
+  circle(165,390,82,[244,190,145]);
+  circle(165,365,86,[42,35,49]);
+  rect(98,450,232,620,[67,139,184]);
+  circle(140,390,7,[25,30,40]); circle(190,390,7,[25,30,40]);
+  rect(145,426,185,431,[160,75,75]);
+  // Character B
+  circle(375,390,82,[226,175,139]);
+  circle(375,365,86,[65,48,40]);
+  rect(308,450,442,620,[202,126,91]);
+  circle(350,390,7,[25,30,40]); circle(400,390,7,[25,30,40]);
+  rect(355,426,395,431,[160,75,75]);
+  // Lower subtitle panel
+  rect(34,735,506,910,[10,18,32]);
+  rect(54,755,486,758,[79,150,190]);
+  fs.writeFileSync(file, Buffer.concat([Buffer.from(`P6\\n${width} ${height}\\n255\\n`),pixels]));
+}
+
 function runFfmpeg(args) {
   const r = spawnSync("ffmpeg", args, { stdio: "inherit", windowsHide: true });
   if (r.error) throw new Error(`FFmpeg could not start: ${r.error.message}`);
@@ -74,7 +118,7 @@ for (const file of scripts) {
     const concatFile = path.join(workDir, "audio-list.txt");
     const srtFile = path.join(workDir, "subtitles.srt");
     const audioFile = path.join(workDir, "combined.mp3");
-    const videoFile = path.join(VIDEO_DIR, `${spec.id}_${lang.key}.mp4`);
+    const videoFile = path.join(VIDEO_DIR, `${spec.id}_${lang.key}.mp4`);\n    const backgroundFile = path.join(workDir, "cartoon-background.ppm");\n    makeBackground(backgroundFile);
 
     const concatEntries = lines.map(x => `file '${path.resolve(x.audio).replace(/\\/g, "/").replace(/'/g, "'\\''")}'`);
     fs.writeFileSync(concatFile, concatEntries.join("\n") + "\n", "utf8");
