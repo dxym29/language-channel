@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { deflateSync } from "node:zlib";
 
 const SCRIPT_DIR="output/scripts", AUDIO_ROOT="output/audio", VIDEO_DIR="output/videos";
 const W=540,H=960;
@@ -29,11 +30,33 @@ function makeArt(file,scene,bg){
  else{rect(0,130,W,610,[225,215,197]);rect(35,180,505,520,[179,205,211]);rect(0,610,W,960,[119,91,73]);rect(65,250,475,290,[135,94,61]);rect(85,290,455,570,[201,171,134]);}
  // Foreground and character stage.
  rect(0,700,W,960,[35,42,54]);
- function person(cx,shirt,hair,skin){circle(cx,830,91,[24,29,39]);rect(cx-66,690,cx+66,875,shirt);rect(cx-22,640,cx+22,710,skin);circle(cx,570,80,skin);circle(cx,510,82,hair);rect(cx-80,520,cx+80,560,hair);circle(cx-80,578,14,skin);circle(cx+80,578,14,skin);poly([[cx-77,530],[cx-54,474],[cx-12,500],[cx+14,468],[cx+52,500],[cx+79,535]],hair);circle(cx-28,575,7,[35,39,48]);circle(cx+28,575,7,[35,39,48]);line(cx-42,550,cx-16,546,[53,40,35],3);line(cx+16,546,cx+42,550,[53,40,35],3);line(cx-15,620,cx+15,620,[133,57,58],3);line(cx-58,715,cx-104,790,skin,12);line(cx+58,715,cx+104,790,skin,12);circle(cx-104,790,14,skin);circle(cx+104,790,14,skin);poly([[cx-22,690],[cx,735],[cx+22,690]],[245,235,220]);}
- person(165,[54,129,174],[43,34,42],[236,181,143]);person(380,[196,112,76],[57,42,35],[224,168,132]);
- if(cafe){rect(30,850,510,875,[130,85,55]);rect(45,875,495,900,[87,58,44]);}
+ // Characters are rendered as separate transparent overlays and animated by FFmpeg.
  fs.writeFileSync(file,Buffer.concat([Buffer.from("P6\n"+W+" "+H+"\n255\n"),p]));
 }
+
+function makeCharacter(file,shirt,hair,skin,accent){
+ const w=220,h=390,rgba=Buffer.alloc(w*h*4);
+ function px(x,y,c){if(x<0||x>=w||y<0||y>=h)return;const i=(y*w+x)*4;rgba[i]=c[0];rgba[i+1]=c[1];rgba[i+2]=c[2];rgba[i+3]=255;}
+ function ellipse(cx,cy,rx,ry,c){for(let y=Math.max(0,cy-ry);y<Math.min(h,cy+ry);y++)for(let x=Math.max(0,cx-rx);x<Math.min(w,cx+rx);x++)if(((x-cx)/rx)**2+((y-cy)/ry)**2<=1)px(x,y,c);}
+ function polygon(points,c){const ys=points.map(p=>p[1]),lo=Math.max(0,Math.min(...ys)),hi=Math.min(h-1,Math.max(...ys));for(let y=lo;y<=hi;y++){const xs=[];for(let i=0,j=points.length-1;i<points.length;j=i++){const [x,yy]=points[i],[xx,yyy]=points[j];if((yy<y&&yyy>=y)||(yyy<y&&yy>=y))xs.push(Math.round(x+(y-yy)*(xx-x)/(yyy-yy)));}xs.sort((a,b)=>a-b);for(let k=0;k<xs.length;k+=2)for(let x=xs[k];x<=xs[k+1];x++)px(x,y,c);}}
+ function stroke(x1,y1,x2,y2,c,r=9){const n=Math.max(Math.abs(x2-x1),Math.abs(y2-y1));for(let i=0;i<=n;i++)ellipse(Math.round(x1+(x2-x1)*i/n),Math.round(y1+(y2-y1)*i/n),r,r,c);}
+ stroke(88,315,78,378,[38,42,52],13);stroke(132,315,145,378,[38,42,52],13);
+ ellipse(110,260,76,85,shirt);
+ stroke(55,235,24,160,skin,13);stroke(24,160,38,128,skin,11);ellipse(38,126,13,13,skin);
+ stroke(165,235,194,175,skin,13);stroke(194,175,184,128,skin,11);ellipse(184,126,13,13,skin);
+ ellipse(110,145,68,79,skin);ellipse(110,86,72,54,hair);
+ polygon([[43,105],[54,45],[88,58],[111,35],[143,59],[176,49],[180,112],[157,93],[135,104],[110,83],[83,105],[61,92]],hair);
+ ellipse(84,145,6,8,[35,39,48]);ellipse(136,145,6,8,[35,39,48]);
+ stroke(72,123,96,120,[54,39,35],3);stroke(124,120,148,123,[54,39,35],3);stroke(96,190,124,190,[139,55,59],3);
+ polygon([[89,224],[110,269],[131,224]],[246,239,220]);ellipse(110,265,12,8,accent);
+ const table=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);table[n]=c>>>0;}
+ function crc(buf){let c=0xffffffff;for(const v of buf)c=table[(c^v)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
+ function chunk(type,data){const name=Buffer.from(type),body=Buffer.concat([name,data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length,0);body.copy(out,4);out.writeUInt32BE(crc(body),body.length+4);return out;}
+ const raw=Buffer.alloc((w*4+1)*h);for(let y=0;y<h;y++){const off=y*(w*4+1);raw[off]=0;rgba.copy(raw,off+1,y*w*4,(y+1)*w*4);}
+ const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=6;
+ fs.writeFileSync(file,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),chunk("IDAT",deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]));
+}
+
 fs.mkdirSync(VIDEO_DIR,{recursive:true});
 const files=fs.existsSync(SCRIPT_DIR)?fs.readdirSync(SCRIPT_DIR).filter(x=>x.endsWith(".json")).sort():[];
 if(!files.length)throw new Error("No scripts found. Run npm run gen first.");
@@ -63,10 +86,11 @@ for(const file of files){
  const total=cursor+2.0;
  events.push("Dialogue: 0,"+assTime(cursor+0.05)+","+assTime(total)+",Title,,0,0,0,,{\\c&H8CEBFF&}ထိုင်းစကား + တရုတ်စကား လေ့ကျင့်ပြီးပါပြီ");
  const ass="[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Caption,Arial,48,&H00FFFFFF,&H000000FF,&H00101825,&HEE101825,1,0,0,0,100,100,0,0,3,3,1,2,70,70,235,1\nStyle: Title,Arial,52,&H00FFFFFF,&H000000FF,&H00101825,&HEE101825,1,0,0,0,100,100,0,0,3,3,1,8,65,65,110,1\nStyle: Speaker,Arial,34,&H00FFFFFF,&H000000FF,&H00101825,&HEE101825,1,0,0,0,100,100,0,0,3,2,1,7,80,80,245,1\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n"+events.join("\n")+"\n";
- const assFile=path.join(work,"subtitles.ass"),list=path.join(work,"audio-list.txt"),joined=path.join(work,"bilingual.mp3"),art=path.join(work,"scene.ppm"),video=path.join(VIDEO_DIR,spec.id+"_TH-ZH-MY.mp4");
+ const assFile=path.join(work,"subtitles.ass"),list=path.join(work,"audio-list.txt"),joined=path.join(work,"bilingual.mp3"),art=path.join(work,"scene.ppm"),charA=path.join(work,"character-A.png"),charB=path.join(work,"character-B.png"),video=path.join(VIDEO_DIR,spec.id+"_TH-ZH-MY.mp4");
  fs.writeFileSync(assFile,ass,"utf8");concatList(list,audioParts);run("ffmpeg",["-y","-f","concat","-safe","0","-i",list,"-c","copy",joined]);makeArt(art,spec.scene||"",spec.background||"");
- const ap=path.resolve(assFile).replace(/\\/g,"/").replace(/:/g,"\\:").replace(/'/g,"\\'");
- console.log("[RENDER] "+spec.id+" / one combined Thai + Chinese + Burmese-subtitle video");
- run("ffmpeg",["-y","-loop","1","-framerate","30","-i",art,"-i",joined,"-filter_complex","[0:v]scale=1120:1991,crop=1080:1920:x='(iw-ow)/2+10*sin(t*0.35)':y='(ih-oh)/2+8*cos(t*0.28)',subtitles='"+ap+"'[v];[1:a]adelay=1550|1550,apad=pad_dur=2[a]","-map","[v]","-map","[a]","-t",String(total),"-r","30","-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",video],true);
+ makeCharacter(charA,[54,129,174],[43,34,42],[236,181,143],[255,221,145]);makeCharacter(charB,[196,112,76],[57,42,35],[224,168,132],[255,221,145]);
+ const ap=path.resolve(assFile).replace(/\\\\/g,"/").replace(/:/g,"\\\\:").replace(/'/g,"\\\\'");
+ console.log("[RENDER] "+spec.id+" / animated A-B characters with alternating Thai and Chinese voices");
+ run("ffmpeg",["-y","-loop","1","-framerate","30","-i",art,"-i",joined,"-loop","1","-framerate","30","-i",charA,"-loop","1","-framerate","30","-i",charB,"-filter_complex","[0:v]scale=1120:1991,crop=1080:1920:x='(iw-ow)/2+10*sin(t*0.35)':y='(ih-oh)/2+8*cos(t*0.28)'[bg];[2:v]scale=210:375,format=rgba[ca];[3:v]scale=210:375,format=rgba[cb];[bg][ca]overlay=x='35+5*sin(t*1.8)':y='485+9*sin(t*3.0)':shortest=1[tmp];[tmp][cb]overlay=x='295+5*cos(t*1.7)':y='485+9*cos(t*2.7)':shortest=1,subtitles='"+ap+"'[v];[1:a]adelay=1550|1550,apad=pad_dur=2[a]","-map","[v]","-map","[a]","-t",String(total),"-r","30","-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",video],true);
  console.log("[SAVED] "+video+" ("+total.toFixed(1)+"s)");
 }
