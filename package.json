@@ -1,11 +1,12 @@
 {
   "name": "language-channel",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "TH-ZH-MY cartoon dialogue video automation",
   "engines": { "node": ">=20.0.0" },
   "scripts": {
+    "prestart": "node src/ensure_deps.js",
     "start": "node src/start.js",
     "gen": "node src/generate_script.js",
     "tts": "node src/generate_audio.js",
