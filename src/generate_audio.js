@@ -59,6 +59,33 @@ async function synthesizeLine(text, lang, speaker, outputPath) {
   throw new Error('Unknown TTS_PROVIDER "' + PROVIDER + '". Use "edge" or "elevenlabs".');
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function isRateLimit(error) {
+  const message = String(error?.message || error || "");
+  return /429|too many requests|rate.?limit|throttl/i.test(message);
+}
+
+async function synthesizeWithRetry(text, lang, speaker, outputPath) {
+  const waits = [10000, 30000, 60000, 90000];
+  let lastError;
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
+    try {
+      await synthesizeLine(text, lang, speaker, outputPath);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!isRateLimit(error) || attempt === waits.length) throw error;
+      const waitMs = waits[attempt];
+      console.warn("[RATE LIMIT] TTS 429. Waiting " + Math.round(waitMs / 1000) + " seconds before retry " + (attempt + 1) + "/" + waits.length + ".");
+      await sleep(waitMs);
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
   if (!["edge", "elevenlabs"].includes(PROVIDER)) {
     throw new Error('Unknown TTS_PROVIDER "' + PROVIDER + '". Use "edge" or "elevenlabs".');
@@ -90,7 +117,9 @@ async function main() {
         }
         try {
           console.log("[TTS:" + PROVIDER + "] " + spec.id + " / " + lang + " / line " + (i + 1));
-          await synthesizeLine(text, lang, speaker, outputPath);
+          await synthesizeWithRetry(text, lang, speaker, outputPath);
+          // Keep requests spaced out to reduce Edge TTS throttling.
+          await sleep(1500);
           if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1000) {
             throw new Error("TTS returned an empty or incomplete audio file.");
           }
