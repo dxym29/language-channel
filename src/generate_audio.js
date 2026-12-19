@@ -9,121 +9,106 @@ const PROVIDER = (process.env.TTS_PROVIDER || "edge").toLowerCase();
 const SCRIPT_DIR = "output/scripts";
 const AUDIO_DIR = "output/audio";
 const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL || "eleven_turbo_v2_5";
-
-const LANGUAGES = [
-  { key: "my", label: "Burmese" },
-  { key: "th", label: "Thai" },
-  { key: "zh", label: "Mandarin Chinese" }
-];
+const LANGUAGES = ["my", "th", "zh"];
 
 const EDGE_VOICES = {
   my: { A: process.env.EDGE_MY_A || "my-MM-ThihaNeural", B: process.env.EDGE_MY_B || "my-MM-NilarNeural" },
   th: { A: process.env.EDGE_TH_A || "th-TH-NiwatNeural", B: process.env.EDGE_TH_B || "th-TH-PremwadeeNeural" },
   zh: { A: process.env.EDGE_ZH_A || "zh-CN-YunxiNeural", B: process.env.EDGE_ZH_B || "zh-CN-XiaoxiaoNeural" }
 };
-
 const ELEVEN_VOICES = {
   my: { A: process.env.ELEVEN_MY_A || "", B: process.env.ELEVEN_MY_B || "" },
   th: { A: process.env.ELEVEN_TH_A || "", B: process.env.ELEVEN_TH_B || "" },
   zh: { A: process.env.ELEVEN_ZH_A || "", B: process.env.ELEVEN_ZH_B || "" }
 };
+const LOCALES = { my: "my-MM", th: "th-TH", zh: "zh-CN" };
 
-fs.mkdirSync(AUDIO_DIR, { recursive: true });
-
-function getVoice(langKey, speaker) {
-  return PROVIDER === "elevenlabs"
-    ? ELEVEN_VOICES[langKey]?.[speaker]
-    : EDGE_VOICES[langKey]?.[speaker];
-}
-
-function langKeyToLocale(outputPath) {\n  const key = outputPath.split(path.sep).at(-2);\n  return ({ my: "my-MM", th: "th-TH", zh: "zh-CN" })[key] || "en-US";\n}\n\nasync function synthesizeLine(text, voice, outputPath) {
+async function synthesizeLine(text, lang, speaker, outputPath) {
   if (PROVIDER === "edge") {
-    const edgeLang = langKeyToLocale(outputPath);\n    const tts = new EdgeTTS({ voice, lang: edgeLang, outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
+    const tts = new EdgeTTS({
+      voice: EDGE_VOICES[lang][speaker],
+      lang: LOCALES[lang],
+      outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+      timeout: 30000
+    });
     await tts.ttsPromise(text, outputPath);
     return;
   }
 
   if (PROVIDER === "elevenlabs") {
     const apiKey = process.env.ELEVENLABS_API_KEY;
+    const voice = ELEVEN_VOICES[lang][speaker];
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is missing from .env.");
-    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-      body: JSON.stringify({
-        text,
-        model_id: ELEVEN_MODEL,
-        voice_settings: { stability: 0.5, similarity_boost: 0.75 }
-      })
-    });
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(`ElevenLabs HTTP ${response.status}: ${detail}`);
-    }
+    if (!voice) throw new Error("Missing ElevenLabs voice ID for " + lang + " speaker " + speaker + ".");
+    const response = await fetch(
+      "https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(voice) + "?output_format=mp3_44100_128",
+      {
+        method: "POST",
+        headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+        body: JSON.stringify({
+          text,
+          model_id: ELEVEN_MODEL,
+          voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+        })
+      }
+    );
+    if (!response.ok) throw new Error("ElevenLabs HTTP " + response.status + ": " + (await response.text()));
     fs.writeFileSync(outputPath, Buffer.from(await response.arrayBuffer()));
     return;
   }
-
-  throw new Error(`Unknown TTS_PROVIDER "${PROVIDER}". Use "edge" or "elevenlabs".`);
+  throw new Error('Unknown TTS_PROVIDER "' + PROVIDER + '". Use "edge" or "elevenlabs".');
 }
 
 async function main() {
   if (!["edge", "elevenlabs"].includes(PROVIDER)) {
-    throw new Error(`Unknown TTS_PROVIDER "${PROVIDER}". Use "edge" or "elevenlabs".`);
+    throw new Error('Unknown TTS_PROVIDER "' + PROVIDER + '". Use "edge" or "elevenlabs".');
   }
-
   const files = fs.existsSync(SCRIPT_DIR)
-    ? fs.readdirSync(SCRIPT_DIR).filter(file => file.endsWith(".json")).sort()
+    ? fs.readdirSync(SCRIPT_DIR).filter(f => f.endsWith(".json")).sort()
     : [];
-
   if (!files.length) throw new Error("No generated scripts found. Run npm run gen first.");
 
   let failures = 0;
   for (const file of files) {
     const spec = JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR, file), "utf8"));
     for (const lang of LANGUAGES) {
-      for (let index = 0; index < spec.lines.length; index++) {
-        const line = spec.lines[index];
-        const text = String(line[lang.key] || "").trim();
-        if (!text) {
-          console.error(`[SKIP] Missing ${lang.key} text: ${spec.id}, line ${index + 1}`);
-          failures++;
-          continue;
-        }
+      for (let i = 0; i < spec.lines.length; i++) {
+        const line = spec.lines[i];
+        const text = String(line[lang] || "").trim();
         const speaker = line.speaker === "B" ? "B" : "A";
-        const voice = getVoice(lang.key, speaker);
-        if (!voice) {
-          console.error(`[ERROR] Set a voice ID for ${lang.key.toUpperCase()} speaker ${speaker} in .env`);
+        if (!text) {
+          console.error("[SKIP] Missing " + lang + " text, line " + (i + 1));
           failures++;
           continue;
         }
-        const lineDir = path.join(AUDIO_DIR, spec.id, lang.key);
+        const lineDir = path.join(AUDIO_DIR, spec.id, lang);
         fs.mkdirSync(lineDir, { recursive: true });
-        const outputPath = path.join(lineDir, `${String(index + 1).padStart(3, "0")}_${speaker}.mp3`);
+        const outputPath = path.join(lineDir, String(i + 1).padStart(3, "0") + "_" + speaker + ".mp3");
         if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000) {
-          console.log(`[SKIP] ${outputPath} already exists`);
+          console.log("[SKIP] " + outputPath + " already exists");
           continue;
         }
         try {
-          console.log(`[TTS:${PROVIDER}] ${spec.id} / ${lang.key} / line ${index + 1} / speaker ${speaker}`);
-          await synthesizeLine(text, voice, outputPath);
-          console.log(`[SAVED] ${outputPath}`);
+          console.log("[TTS:" + PROVIDER + "] " + spec.id + " / " + lang + " / line " + (i + 1));
+          await synthesizeLine(text, lang, speaker, outputPath);
+          if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1000) {
+            throw new Error("TTS returned an empty or incomplete audio file.");
+          }
+          console.log("[SAVED] " + outputPath);
         } catch (error) {
           failures++;
-          console.error(`[ERROR] ${spec.id} / ${lang.key} / line ${index + 1}: ${error.message}`);
+          console.error("[ERROR] " + spec.id + " / " + lang + " / line " + (i + 1) + ": " + error.message);
         }
       }
     }
   }
-
   if (failures) {
-    console.error(`TTS finished with ${failures} issue(s). Completed MP3 files were kept so you can resume later.`);
+    console.error("TTS finished with " + failures + " issue(s). Successful audio files were retained for resume.");
     process.exitCode = 1;
   } else {
-    console.log(`TTS complete using ${PROVIDER}. Audio is saved as individual MP3 dialogue lines.`);
+    console.log("TTS complete using " + PROVIDER + ".");
   }
 }
-
 main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
