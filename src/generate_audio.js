@@ -1,23 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
-import { execFileSync } from "node:child_process";
+import { EdgeTTS } from "node-edge-tts";
 
 dotenv.config();
 
-const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT;
-const LOCATION = process.env.GEMINI_TTS_LOCATION || "global";
-const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
-const VOICE_A = process.env.TTS_VOICE_A || "Puck";
-const VOICE_B = process.env.TTS_VOICE_B || "Kore";
+const PROVIDER = (process.env.TTS_PROVIDER || "edge").toLowerCase();
 const SCRIPT_DIR = "output/scripts";
 const AUDIO_DIR = "output/audio";
-
-if (!PROJECT_ID || PROJECT_ID.includes("your-google-cloud")) {
-  console.error("GOOGLE_CLOUD_PROJECT is missing. Add your Google Cloud project ID to .env.");
-  process.exit(1);
-}
-fs.mkdirSync(AUDIO_DIR, { recursive: true });
+const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL || "eleven_turbo_v2_5";
 
 const LANGUAGES = [
   { key: "my", label: "Burmese" },
@@ -25,107 +16,115 @@ const LANGUAGES = [
   { key: "zh", label: "Mandarin Chinese" }
 ];
 
-const MOOD_STYLES = {
-  neutral: "Natural, clear, friendly conversational delivery at a moderate pace.",
-  smile: "Warm, lightly smiling and friendly delivery.",
-  surprised: "Gently surprised, expressive but not exaggerated.",
-  thinking: "Thoughtful, slightly slower conversational delivery.",
-  happy: "Cheerful, upbeat and friendly delivery."
+const EDGE_VOICES = {
+  my: { A: process.env.EDGE_MY_A || "my-MM-ThihaNeural", B: process.env.EDGE_MY_B || "my-MM-NilarNeural" },
+  th: { A: process.env.EDGE_TH_A || "th-TH-NiwatNeural", B: process.env.EDGE_TH_B || "th-TH-PremwadeeNeural" },
+  zh: { A: process.env.EDGE_ZH_A || "zh-CN-YunxiNeural", B: process.env.EDGE_ZH_B || "zh-CN-XiaoxiaoNeural" }
 };
 
-async function synthesize(spec, lang) {
-  const outputPath = path.join(AUDIO_DIR, `${spec.id}_${lang.key}.wav`);
-  if (fs.existsSync(outputPath)) {
-    console.log(`[SKIP] ${outputPath} already exists`);
+const ELEVEN_VOICES = {
+  my: { A: process.env.ELEVEN_MY_A || "", B: process.env.ELEVEN_MY_B || "" },
+  th: { A: process.env.ELEVEN_TH_A || "", B: process.env.ELEVEN_TH_B || "" },
+  zh: { A: process.env.ELEVEN_ZH_A || "", B: process.env.ELEVEN_ZH_B || "" }
+};
+
+fs.mkdirSync(AUDIO_DIR, { recursive: true });
+
+function getVoice(langKey, speaker) {
+  return PROVIDER === "elevenlabs"
+    ? ELEVEN_VOICES[langKey]?.[speaker]
+    : EDGE_VOICES[langKey]?.[speaker];
+}
+
+async function synthesizeLine(text, voice, outputPath) {
+  if (PROVIDER === "edge") {
+    const tts = new EdgeTTS({ voice, outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
+    await tts.ttsPromise(text, outputPath);
     return;
   }
 
-  const parts = spec.lines.map((line, index) => {
-    const text = String(line[lang.key] || "").trim();
-    if (!text) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
-    const speaker = line.speaker === "B" ? "B" : "A";
-    return {
-      text,
-      speechMetadata: {
-        speaker,
-        style: MOOD_STYLES[line.mood] || MOOD_STYLES.neutral
-      }
-    };
-  });
+  if (PROVIDER === "elevenlabs") {
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    if (!apiKey) throw new Error("ELEVENLABS_API_KEY is missing from .env.");
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({
+        text,
+        model_id: ELEVEN_MODEL,
+        voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`ElevenLabs HTTP ${response.status}: ${detail}`);
+    }
+    fs.writeFileSync(outputPath, Buffer.from(await response.arrayBuffer()));
+    return;
+  }
 
-  const request = {
-    contents: [{ role: "user", parts }],
-    generationConfig: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        multiSpeakerVoiceConfig: {
-          speakerVoiceConfigs: [
-            { speaker: "A", voiceConfig: { voice: VOICE_A } },
-            { speaker: "B", voiceConfig: { voice: VOICE_B } }
-          ]
+  throw new Error(`Unknown TTS_PROVIDER "${PROVIDER}". Use "edge" or "elevenlabs".`);
+}
+
+async function main() {
+  if (!["edge", "elevenlabs"].includes(PROVIDER)) {
+    throw new Error(`Unknown TTS_PROVIDER "${PROVIDER}". Use "edge" or "elevenlabs".`);
+  }
+
+  const files = fs.existsSync(SCRIPT_DIR)
+    ? fs.readdirSync(SCRIPT_DIR).filter(file => file.endsWith(".json")).sort()
+    : [];
+
+  if (!files.length) throw new Error("No generated scripts found. Run npm run gen first.");
+
+  let failures = 0;
+  for (const file of files) {
+    const spec = JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR, file), "utf8"));
+    for (const lang of LANGUAGES) {
+      for (let index = 0; index < spec.lines.length; index++) {
+        const line = spec.lines[index];
+        const text = String(line[lang.key] || "").trim();
+        if (!text) {
+          console.error(`[SKIP] Missing ${lang.key} text: ${spec.id}, line ${index + 1}`);
+          failures++;
+          continue;
+        }
+        const speaker = line.speaker === "B" ? "B" : "A";
+        const voice = getVoice(lang.key, speaker);
+        if (!voice) {
+          console.error(`[ERROR] Set a voice ID for ${lang.key.toUpperCase()} speaker ${speaker} in .env`);
+          failures++;
+          continue;
+        }
+        const lineDir = path.join(AUDIO_DIR, spec.id, lang.key);
+        fs.mkdirSync(lineDir, { recursive: true });
+        const outputPath = path.join(lineDir, `${String(index + 1).padStart(3, "0")}_${speaker}.mp3`);
+        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000) {
+          console.log(`[SKIP] ${outputPath} already exists`);
+          continue;
+        }
+        try {
+          console.log(`[TTS:${PROVIDER}] ${spec.id} / ${lang.key} / line ${index + 1} / speaker ${speaker}`);
+          await synthesizeLine(text, voice, outputPath);
+          console.log(`[SAVED] ${outputPath}`);
+        } catch (error) {
+          failures++;
+          console.error(`[ERROR] ${spec.id} / ${lang.key} / line ${index + 1}: ${error.message}`);
         }
       }
     }
-  };
-
-  console.log(`[TTS] ${spec.id} — ${lang.label} using ${MODEL}`);
-  const accessToken = execFileSync("gcloud", ["auth", "print-access-token"], { encoding: "utf8" }).trim();
-  const host = LOCATION === "global" ? "aiplatform.googleapis.com" : `aiplatform.${LOCATION}.rep.googleapis.com`;
-  const endpoint = `https://${host}/v1/projects/${encodeURIComponent(PROJECT_ID)}/locations/${encodeURIComponent(LOCATION)}/publishers/google/models/${encodeURIComponent(MODEL)}:generateContent`;
-  const response = await fetch(
-    endpoint,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}` },
-      body: JSON.stringify(request)
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Gemini TTS HTTP ${response.status}: ${await response.text()}`);
   }
 
-  const payload = await response.json();
-  const candidate = payload?.candidates?.[0];
-  const audioPart = candidate?.content?.parts?.find(part => part.inlineData?.data);
-  if (!audioPart) {
-    throw new Error(`No audio returned (finishReason=${candidate?.finishReason || "unknown"}).`);
-  }
-
-  const audio = Buffer.from(audioPart.inlineData.data, "base64");
-  if (audio.length < 1000 || audio.subarray(0, 4).toString("ascii") !== "RIFF") {
-    throw new Error("Gemini did not return a complete WAV file.");
-  }
-
-  fs.writeFileSync(outputPath, audio);
-  console.log(`[SAVED] ${outputPath} (${audio.length.toLocaleString()} bytes)`);
-}
-
-const files = fs.existsSync(SCRIPT_DIR)
-  ? fs.readdirSync(SCRIPT_DIR).filter(file => file.endsWith(".json")).sort()
-  : [];
-
-if (!files.length) {
-  console.error("No generated scripts found. Run npm run gen first.");
-  process.exit(1);
-}
-
-let failures = 0;
-for (const file of files) {
-  const spec = JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR, file), "utf8"));
-  for (const lang of LANGUAGES) {
-    try {
-      await synthesize(spec, lang);
-    } catch (error) {
-      failures++;
-      console.error(`[ERROR] ${spec.id} / ${lang.key}: ${error.message}`);
-    }
+  if (failures) {
+    console.error(`TTS finished with ${failures} issue(s). Completed MP3 files were kept so you can resume later.`);
+    process.exitCode = 1;
+  } else {
+    console.log(`TTS complete using ${PROVIDER}. Audio is saved as individual MP3 dialogue lines.`);
   }
 }
 
-if (failures) {
-  console.error(`TTS finished with ${failures} failed language track(s). Successful WAV files were retained.`);
+main().catch(error => {
+  console.error(error.message);
   process.exitCode = 1;
-} else {
-  console.log("All three language dialogue WAV files are ready.");
-}
+});
