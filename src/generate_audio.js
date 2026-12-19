@@ -1,18 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
+import { execFileSync } from "node:child_process";
 
 dotenv.config();
 
-const API_KEY = process.env.GEMINI_API_KEY;
+const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT;
+const LOCATION = process.env.GEMINI_TTS_LOCATION || "global";
 const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
 const VOICE_A = process.env.TTS_VOICE_A || "Puck";
 const VOICE_B = process.env.TTS_VOICE_B || "Kore";
 const SCRIPT_DIR = "output/scripts";
 const AUDIO_DIR = "output/audio";
 
-if (!API_KEY || API_KEY.includes("put_your_")) {
-  console.error("GEMINI_API_KEY is missing. Add it to .env.");
+if (!PROJECT_ID || PROJECT_ID.includes("your-google-cloud")) {
+  console.error("GOOGLE_CLOUD_PROJECT is missing. Add your Google Cloud project ID to .env.");
   process.exit(1);
 }
 fs.mkdirSync(AUDIO_DIR, { recursive: true });
@@ -67,11 +69,14 @@ async function synthesize(spec, lang) {
   };
 
   console.log(`[TTS] ${spec.id} — ${lang.label} using ${MODEL}`);
+  const accessToken = execFileSync("gcloud", ["auth", "print-access-token"], { encoding: "utf8" }).trim();
+  const host = LOCATION === "global" ? "aiplatform.googleapis.com" : `aiplatform.${LOCATION}.rep.googleapis.com`;
+  const endpoint = `https://${host}/v1/projects/${encodeURIComponent(PROJECT_ID)}/locations/${encodeURIComponent(LOCATION)}/publishers/google/models/${encodeURIComponent(MODEL)}:generateContent`;
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(API_KEY)}`,
+    endpoint,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}` },
       body: JSON.stringify(request)
     }
   );
