@@ -1,0 +1,21 @@
+name: Node.js validation
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/start.js
+          node --check src/ensure_deps.js
+          node --check src/generate_script.js
+          node --check src/generate_audio.js
+          node --check src/render_video.js
