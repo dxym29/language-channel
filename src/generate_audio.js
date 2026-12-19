@@ -23,66 +23,47 @@ const LANGUAGES = [
   { key: "zh", label: "Mandarin Chinese" }
 ];
 
-function pcmToWav(pcm, sampleRate = 24000) {
-  const header = Buffer.alloc(44);
-  const channels = 1;
-  const bits = 16;
-  const align = channels * bits / 8;
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write("WAVE", 8);
-  header.write("fmt ", 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(sampleRate * align, 28);
-  header.writeUInt16LE(align, 32);
-  header.writeUInt16LE(bits, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
-}
+const MOOD_STYLES = {
+  neutral: "Natural, clear, friendly conversational delivery at a moderate pace.",
+  smile: "Warm, lightly smiling and friendly delivery.",
+  surprised: "Gently surprised, expressive but not exaggerated.",
+  thinking: "Thoughtful, slightly slower conversational delivery.",
+  happy: "Cheerful, upbeat and friendly delivery."
+};
 
-function toWav(bytes) {
-  // Gemini TTS versions may return a WAV container or raw PCM.
-  return bytes.subarray(0, 4).toString("ascii") === "RIFF"
-    ? bytes
-    : pcmToWav(bytes);
-}
-
-async function synthesize(spec, line, lineIndex, lang) {
+async function synthesize(spec, line, index, lang) {
   const speaker = line.speaker === "B" ? "B" : "A";
-  const voiceName = speaker === "A" ? VOICE_A : VOICE_B;
-  const outputName = `${spec.id}_l${String(lineIndex + 1).padStart(2, "0")}_${lang.key}.wav`;
+  const voice = speaker === "A" ? VOICE_A : VOICE_B;
+  const outputName = `${spec.id}_l${String(index + 1).padStart(2, "0")}_${lang.key}.wav`;
   const outputPath = path.join(AUDIO_DIR, outputName);
+
   if (fs.existsSync(outputPath)) {
     console.log(`[SKIP] ${outputName} already exists`);
     return;
   }
 
   const text = String(line[lang.key] || "").trim();
-  if (!text) throw new Error(`Missing ${lang.key} text on line ${lineIndex + 1}`);
+  if (!text) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(API_KEY)}`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": API_KEY
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{
           role: "user",
-          parts: [{ text: text }]
+          parts: [{
+            text,
+            speechMetadata: {
+              style: `${lang.label} native pronunciation. ${MOOD_STYLES[line.mood] || MOOD_STYLES.neutral}`
+            }
+          }]
         }],
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName }
-            }
+            voiceConfig: { voice }
           }
         }
       })
@@ -90,7 +71,7 @@ async function synthesize(spec, line, lineIndex, lang) {
   );
 
   if (!response.ok) {
-    throw new Error(`Gemini API ${response.status}: ${await response.text()}`);
+    throw new Error(`Gemini TTS HTTP ${response.status}: ${await response.text()}`);
   }
 
   const payload = await response.json();
@@ -100,23 +81,26 @@ async function synthesize(spec, line, lineIndex, lang) {
     throw new Error(`No audio returned (finishReason=${candidate?.finishReason || "unknown"}).`);
   }
 
-  const bytes = Buffer.from(audioPart.inlineData.data, "base64");
-  if (bytes.length < 1000) throw new Error("Audio output is unexpectedly short.");
-  const wav = toWav(bytes);
-  fs.writeFileSync(outputPath, wav);
-  console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voiceName}`);
+  const audio = Buffer.from(audioPart.inlineData.data, "base64");
+  if (audio.length < 1000 || audio.subarray(0, 4).toString("ascii") !== "RIFF") {
+    throw new Error("Gemini response was not a valid WAV file.");
+  }
+
+  fs.writeFileSync(outputPath, audio);
+  console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voice}`);
 }
 
-const scriptFiles = fs.existsSync(SCRIPT_DIR)
-  ? fs.readdirSync(SCRIPT_DIR).filter(name => name.endsWith(".json")).sort()
+const files = fs.existsSync(SCRIPT_DIR)
+  ? fs.readdirSync(SCRIPT_DIR).filter(file => file.endsWith(".json")).sort()
   : [];
-if (!scriptFiles.length) {
+
+if (!files.length) {
   console.error("No generated scripts found. Run npm run gen first.");
   process.exit(1);
 }
 
 let failures = 0;
-for (const file of scriptFiles) {
+for (const file of files) {
   const spec = JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR, file), "utf8"));
   for (let index = 0; index < spec.lines.length; index++) {
     for (const lang of LANGUAGES) {
