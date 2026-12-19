@@ -1,0 +1,9 @@
+[
+  {
+    "id": "ep_001_cafe",
+    "scene": "coffee_shop",
+    "background": "assets/bg_cafe.png",
+    "topic": "A customer asks for less ice in a drink. The shop worker politely confirms.",
+    "prompt_my": "ကော်ဖီဆိုင်မှာ ရေခဲနည်းနည်းပဲ ထည့်ပေးဖို့ ယဉ်ကျေးစွာ တောင်းဆိုတဲ့ အခြေအနေ"
+  }
+]
