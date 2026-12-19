@@ -90,10 +90,10 @@ async function main() {
   if (!["edge", "elevenlabs"].includes(PROVIDER)) {
     throw new Error('Unknown TTS_PROVIDER "' + PROVIDER + '". Use "edge" or "elevenlabs".');
   }
-  const files = fs.existsSync(SCRIPT_DIR)
-    ? fs.readdirSync(SCRIPT_DIR).filter(f => f.endsWith(".json")).sort()
-    : [];
-  if (!files.length) throw new Error("No generated scripts found. Run npm run gen first.");
+  const allFiles = fs.existsSync(SCRIPT_DIR) ? fs.readdirSync(SCRIPT_DIR).filter(f => f.endsWith(".json")).sort() : [];
+  const files = allFiles.filter(file => { const id = path.basename(file, ".json"); return !fs.existsSync(path.join("output", "videos", id + "_TH-ZH-MY.mp4")); }).slice(0, 1);
+  if (!files.length) throw new Error("No pending episode script found. Run npm run start to select the next episode.");
+  console.log("[QUEUE] TTS will process ONE episode: " + files[0]);
 
   let failures = 0;
   for (const file of files) {
