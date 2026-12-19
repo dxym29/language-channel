@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const API_KEY = process.env.GEMINI_API_KEY;
-const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
+const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
 const VOICE_A = process.env.TTS_VOICE_A || "Puck";
 const VOICE_B = process.env.TTS_VOICE_B || "Kore";
 const SCRIPT_DIR = "output/scripts";
@@ -24,16 +24,25 @@ const LANGUAGES = [
 ];
 
 const MOOD_STYLES = {
-  neutral: "Natural, clear, friendly conversational delivery at a moderate pace.",
-  smile: "Warm, lightly smiling and friendly delivery.",
-  surprised: "Gently surprised, expressive but not exaggerated.",
-  thinking: "Thoughtful, slightly slower conversational delivery.",
-  happy: "Cheerful, upbeat and friendly delivery."
+  neutral: "Speak naturally and clearly at a moderate conversational pace.",
+  smile: "Speak warmly with a friendly smile in the voice.",
+  surprised: "Use a gently surprised but natural conversational tone.",
+  thinking: "Speak thoughtfully and slightly slower.",
+  happy: "Use a cheerful, upbeat and friendly tone."
 };
+
+function makePrompt(text, lang, mood) {
+  return [
+    `Speak the following text in ${lang}.`,
+    MOOD_STYLES[mood] || MOOD_STYLES.neutral,
+    "Read exactly the supplied text. Do not translate, explain, or add an introduction.",
+    text
+  ].join("\n");
+}
 
 async function synthesize(spec, line, index, lang) {
   const speaker = line.speaker === "B" ? "B" : "A";
-  const voice = speaker === "A" ? VOICE_A : VOICE_B;
+  const voiceName = speaker === "A" ? VOICE_A : VOICE_B;
   const outputName = `${spec.id}_l${String(index + 1).padStart(2, "0")}_${lang.key}.wav`;
   const outputPath = path.join(AUDIO_DIR, outputName);
 
@@ -42,8 +51,8 @@ async function synthesize(spec, line, index, lang) {
     return;
   }
 
-  const text = String(line[lang.key] || "").trim();
-  if (!text) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
+  const spokenText = String(line[lang.key] || "").trim();
+  if (!spokenText) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
 
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(API_KEY)}`,
@@ -52,18 +61,14 @@ async function synthesize(spec, line, index, lang) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{
-          role: "user",
-          parts: [{
-            text,
-            speechMetadata: {
-              style: `${lang.label} native pronunciation. ${MOOD_STYLES[line.mood] || MOOD_STYLES.neutral}`
-            }
-          }]
+          parts: [{ text: makePrompt(spokenText, lang.label, line.mood) }]
         }],
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: {
-            voiceConfig: { voice }
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
           }
         }
       })
@@ -82,12 +87,14 @@ async function synthesize(spec, line, index, lang) {
   }
 
   const audio = Buffer.from(audioPart.inlineData.data, "base64");
-  if (audio.length < 1000 || audio.subarray(0, 4).toString("ascii") !== "RIFF") {
-    throw new Error("Gemini response was not a valid WAV file.");
+  if (audio.length < 1000) throw new Error("Audio output is unexpectedly short.");
+  const mime = audioPart.inlineData.mimeType || "";
+  if (mime.includes("wav") && audio.subarray(0, 4).toString("ascii") !== "RIFF") {
+    throw new Error("Gemini audio MIME type says WAV but the bytes are not a WAV file.");
   }
 
   fs.writeFileSync(outputPath, audio);
-  console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voice}`);
+  console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voiceName}, ${mime || "audio"}`);
 }
 
 const files = fs.existsSync(SCRIPT_DIR)
@@ -115,8 +122,8 @@ for (const file of files) {
 }
 
 if (failures) {
-  console.error(`TTS finished with ${failures} failed track(s). Successful audio files were retained.`);
+  console.error(`TTS finished with ${failures} failed item(s). Successful audio files were retained.`);
   process.exitCode = 1;
 } else {
-  console.log("All generated dialogue lines have Burmese, Thai and Chinese WAV files.");
+  console.log("All generated dialogue lines have Burmese, Thai and Chinese audio files.");
 }
