@@ -58,8 +58,10 @@ function makeCharacter(file,shirt,hair,skin,accent){
 }
 
 fs.mkdirSync(VIDEO_DIR,{recursive:true});
-const files=fs.existsSync(SCRIPT_DIR)?fs.readdirSync(SCRIPT_DIR).filter(x=>x.endsWith(".json")).sort():[];
-if(!files.length)throw new Error("No scripts found. Run npm run gen first.");
+const allFiles=fs.existsSync(SCRIPT_DIR)?fs.readdirSync(SCRIPT_DIR).filter(x=>x.endsWith(".json")).sort():[];
+const files=allFiles.filter(file=>{const id=path.basename(file,".json");return !fs.existsSync(path.join(VIDEO_DIR,id+"_TH-ZH-MY.mp4"));}).slice(0,1);
+if(!files.length)throw new Error("No pending episode to render. All episodes may already be complete.");
+console.log("[QUEUE] Renderer will create ONE video: "+files[0]);
 for(const file of files){
  const spec=JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR,file),"utf8"));
  if(!Array.isArray(spec.lines)||spec.lines.length<2){console.warn("[SKIP] Invalid script: "+file);continue;}
