@@ -89,11 +89,34 @@ async function synthesize(spec, line, index, lang) {
   const audio = Buffer.from(audioPart.inlineData.data, "base64");
   if (audio.length < 1000) throw new Error("Audio output is unexpectedly short.");
   const mime = audioPart.inlineData.mimeType || "";
-  if (mime.includes("wav") && audio.subarray(0, 4).toString("ascii") !== "RIFF") {
-    throw new Error("Gemini audio MIME type says WAV but the bytes are not a WAV file.");
+  let wav = audio;
+
+  // Gemini TTS commonly returns raw 24 kHz, 16-bit mono PCM (audio/L16).
+  // Wrap raw PCM in a WAV container so Windows players and FFmpeg can read it.
+  if (audio.subarray(0, 4).toString("ascii") !== "RIFF") {
+    const sampleRateMatch = mime.match(/rate=(\\d+)/i);
+    const sampleRate = sampleRateMatch ? Number(sampleRateMatch[1]) : 24000;
+    const header = Buffer.alloc(44);
+    const channels = 1;
+    const bits = 16;
+    const blockAlign = channels * bits / 8;
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + audio.length, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(channels, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * blockAlign, 28);
+    header.writeUInt16LE(blockAlign, 32);
+    header.writeUInt16LE(bits, 34);
+    header.write("data", 36);
+    header.writeUInt32LE(audio.length, 40);
+    wav = Buffer.concat([header, audio]);
   }
 
-  fs.writeFileSync(outputPath, audio);
+  fs.writeFileSync(outputPath, wav);
   console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voiceName}, ${mime || "audio"}`);
 }
 
