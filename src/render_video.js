@@ -59,7 +59,7 @@ for(const file of files){
   makeArt(art,spec.scene||"",spec.background||"");
   const ap=path.resolve(ass).replace(/\\/g,"/").replace(/:/g,"\\:").replace(/'/g,"\\'");
   console.log("[RENDER] "+spec.id+" / "+lang+" (custom scene, motion, readable subtitles)");
-  run("ffmpeg",["-y","-loop","1","-framerate","30","-i",art,"-i",audio,"-filter_complex","[0:v]scale=1120:1991,crop=1080:1920:x='(in_w-out_w)/2+10*sin(t*0.35)':y='(in_h-out_h)/2+8*cos(t*0.28)',subtitles='"+ap+"'[v];[1:a]adelay=1450|1450,apad=pad_dur=2.1[a]","-map","[v]","-map","[a]","-t",String(total),"-r","30","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",video],true);
+  run("ffmpeg",["-y","-loop","1","-framerate","30","-i",art,"-i",audio,"-filter_complex","[0:v]scale=1120:1991,crop=1080:1920:x='(iw-ow)/2+10*sin(t*0.35)':y='(ih-oh)/2+8*cos(t*0.28)',subtitles='"+ap+"'[v];[1:a]adelay=1450|1450,apad=pad_dur=2.1[a]","-map","[v]","-map","[a]","-t",String(total),"-r","30","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",video],true);
   console.log("[SAVED] "+video+" ("+total.toFixed(1)+"s)");
  }
 }
