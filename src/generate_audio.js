@@ -36,9 +36,9 @@ function getVoice(langKey, speaker) {
     : EDGE_VOICES[langKey]?.[speaker];
 }
 
-async function synthesizeLine(text, voice, outputPath) {
+function langKeyToLocale(outputPath) {\n  const key = outputPath.split(path.sep).at(-2);\n  return ({ my: "my-MM", th: "th-TH", zh: "zh-CN" })[key] || "en-US";\n}\n\nasync function synthesizeLine(text, voice, outputPath) {
   if (PROVIDER === "edge") {
-    const tts = new EdgeTTS({ voice, outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
+    const edgeLang = langKeyToLocale(outputPath);\n    const tts = new EdgeTTS({ voice, lang: edgeLang, outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
     await tts.ttsPromise(text, outputPath);
     return;
   }
