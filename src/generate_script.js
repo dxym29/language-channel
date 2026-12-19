@@ -23,8 +23,18 @@ function extractJson(text) {
 for (const topic of topics) {
   const outFile = path.join(outDir, `${topic.id}.json`);
   if (fs.existsSync(outFile)) {
-    console.log(`[SKIP] Already generated: ${outFile}`);
-    continue;
+    try {
+      const existing = JSON.parse(fs.readFileSync(outFile, "utf8"));
+      if (Array.isArray(existing.lines) && existing.lines.length >= 9) {
+        console.log(`[SKIP] Already generated: ${outFile}`);
+        continue;
+      }
+      // Replace the old short starter dialogue and its matching audio together.
+      fs.rmSync(path.join("output", "audio", topic.id), { recursive: true, force: true });
+      console.log(`[REBUILD] Replacing short starter script: ${outFile}`);
+    } catch {
+      fs.rmSync(outFile, { force: true });
+    }
   }
 
   const prompt = `
@@ -53,13 +63,13 @@ Return STRICT JSON only in this schema:
 }
 
 Rules:
-- Create 2 to 4 short alternating dialogue lines, speakers A and B.
-- Keep each line concise and useful in real life.
+- Create 10 to 12 alternating dialogue lines, speakers A and B, enough for a complete 25 to 45 second learning Short.
+- Keep each line concise and useful in real life. Build a natural mini-scene with a greeting, situation, follow-up questions, useful response, and polite closing. Avoid filler and repetition.
 - All three languages must convey the same meaning naturally, not word-for-word awkwardly.
 - Thai must use suitable polite particles and natural spoken phrasing.
 - Chinese must be Simplified Chinese; pinyin must match the Chinese exactly.
 - Burmese must be natural and easy to understand.
-- Do not invent facts or add English translations.
+- Do not invent facts or add English translations. Include varied moods naturally. Keep each line short enough to speak clearly.
 - Use only these mood values: neutral, smile, surprised, thinking, happy.
 - Return valid JSON without markdown fences.
 `.trim();
