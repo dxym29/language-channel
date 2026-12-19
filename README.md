@@ -5,19 +5,18 @@ A Windows-first Node.js project for generating Thai, Chinese and Myanmar languag
 ## Project design
 
 - Gemini generates short, practical dialogue scripts in strict JSON.
-- Each dialogue line is stored separately so one failed API request does not destroy the whole batch.
-- TTS creates individual audio files per dialogue line and language.
-- Character A and B use separate configurable voices.
-- FFmpeg will compose the finished vertical 1080×1920 video from the audio, character artwork, backgrounds and subtitles.
-- Generated media is kept locally; publishing is a manual review step.
+- Each dialogue line is stored separately so a failed TTS request does not destroy the whole batch.
+- Choose a TTS provider in `.env`: **Edge TTS (free)** or **ElevenLabs (limited free quota)**.
+- Character A and B use separate configurable voices for each language.
+- Audio is saved as individual MP3 files, grouped by script and language.
+- FFmpeg will compose the finished vertical 1080×1920 video from audio, character artwork, backgrounds and subtitles.
+- Generated media stays local; publishing is a manual review step.
 
 ## Windows requirements
 
 - Node.js 20 or newer
 - FFmpeg and FFprobe (needed for the upcoming video-render stage)
 - Gemini API key for script generation
-- Google Cloud project with Vertex AI enabled for Gemini 3.8 TTS
-- Google Cloud CLI installed and authenticated (`gcloud auth login` and `gcloud auth application-default login`)
 
 ## PowerShell setup
 
@@ -32,24 +31,38 @@ npm run gen
 npm run tts
 ```
 
-Put your Gemini API key and Google Cloud project ID in `.env`. Never upload this file to GitHub. For TTS, install Google Cloud CLI and sign in with an account that has Vertex AI access; the TTS script obtains a short-lived access token using `gcloud auth print-access-token`.
+## Choose a TTS provider
+
+Open `.env` and set:
+
+- `TTS_PROVIDER=edge` — recommended default for a zero-cost workflow. No API key. Uses Microsoft Edge's online Read Aloud service through a community Node.js package; it is not an official Microsoft developer API and availability/limits can change.
+- `TTS_PROVIDER=elevenlabs` — uses the ElevenLabs API. Add `ELEVENLABS_API_KEY` and six voice IDs (A/B for Burmese, Thai and Chinese). Start with the voices available in your account's default voice list; the Free API tier does not include Voice Library voices.
+
+ElevenLabs currently lists 10,000 free API characters per month for standard models or 20,000 for Turbo-class models. This is a small testing allowance, not enough for large batches. The Free plan is for personal, non-commercial use and requires attribution to ElevenLabs. Check the current terms before using generated audio in monetized or client videos.
+
+## Audio output
+
+Each dialogue line is saved separately:
+
+```text
+output/audio/<script-id>/<language>/<line-number>_<A-or-B>.mp3
+```
+
+If a file already exists and is non-empty, it is skipped. This lets you resume a partially completed batch without paying or generating the same line again.
 
 ## Current implementation status
 
 Implemented:
 - Gemini dialogue JSON generation
 - Resume-safe script generation
-- Gemini 3.8 multi-speaker TTS request pipeline with separate A/B voices
-- Separate Burmese, Thai and Chinese WAV outputs
-- WAV output folder structure
+- Selectable Edge / ElevenLabs TTS providers
+- Separate A/B voices per language
+- Per-line MP3 audio output with resume support
 
 Not yet implemented:
-- Verified provider/voice coverage and listening-quality tests for all three languages
-- TTS provider fallback (important if a provider lacks natural Burmese speech)
+- Automated voice audition / quality scoring for all three languages
 - Character art and scene assets
 - Timed subtitles and FFmpeg video rendering
 - Automated upload (intentionally deferred; videos should be reviewed first)
 
-## Gemini 3.8 TTS note
-
-The TTS stage is an integration scaffold, not yet a confirmed production voice solution. Burmese, Thai and Chinese output must be tested on real sample sentences before choosing a paid or long-term provider. Keep generated audio only after checking pronunciation and tone.
+Test one short sample in each language before generating a large batch. Voice quality and pronunciation can vary by provider and voice.
