@@ -91,7 +91,7 @@ for(const file of files){
  const assFile=path.join(work,"subtitles.ass"),list=path.join(work,"audio-list.txt"),joined=path.join(work,"bilingual.mp3"),art=path.join(work,"scene.ppm"),charA=path.join(work,"character-A.png"),charB=path.join(work,"character-B.png"),video=path.join(VIDEO_DIR,spec.id+"_TH-ZH-MY.mp4");
  fs.writeFileSync(assFile,ass,"utf8");concatList(list,audioParts);run("ffmpeg",["-y","-f","concat","-safe","0","-i",list,"-c","copy",joined]);makeArt(art,spec.scene||"",spec.background||"");
  makeCharacter(charA,[54,129,174],[43,34,42],[236,181,143],[255,221,145]);makeCharacter(charB,[196,112,76],[57,42,35],[224,168,132],[255,221,145]);
- const ap=path.resolve(assFile).replace(/\\\\/g,"/").replace(/:/g,"\\\\:").replace(/'/g,"\\\\'");
+const ap=path.resolve(assFile).replace(/\\/g,"/").replace(/:/g,"\\:").replace(/'/g,"\\'");
  console.log("[RENDER] "+spec.id+" / animated A-B characters with alternating Thai and Chinese voices");
  run("ffmpeg",["-y","-loop","1","-framerate","30","-i",art,"-i",joined,"-loop","1","-framerate","30","-i",charA,"-loop","1","-framerate","30","-i",charB,"-filter_complex","[0:v]scale=1120:1991,crop=1080:1920:x='(iw-ow)/2+10*sin(t*0.35)':y='(ih-oh)/2+8*cos(t*0.28)'[bg];[2:v]scale=210:375,format=rgba[ca];[3:v]scale=210:375,format=rgba[cb];[bg][ca]overlay=x='35+5*sin(t*1.8)':y='485+9*sin(t*3.0)':shortest=1[tmp];[tmp][cb]overlay=x='295+5*cos(t*1.7)':y='485+9*cos(t*2.7)':shortest=1,subtitles='"+ap+"'[v];[1:a]adelay=1550|1550,apad=pad_dur=2[a]","-map","[v]","-map","[a]","-t",String(total),"-r","30","-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",video],true);
  console.log("[SAVED] "+video+" ("+total.toFixed(1)+"s)");
