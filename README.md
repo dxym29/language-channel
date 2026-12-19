@@ -10,7 +10,7 @@ Once your API key and FFmpeg are configured, the command you use is:
 npm run start
 \`\`\`
 
-The first run automatically installs the Node.js dependencies. It then generates scripts, creates the character voices, and renders vertical videos.
+The first run automatically installs the Node.js dependencies. Each run selects the next unfinished episode, generates/reuses its script, creates only that episode's Thai and Chinese voices, and renders exactly ONE vertical video. Run START.bat again when you want the next episode.
 
 You can also double-click \`START.bat\`.
 
@@ -22,7 +22,7 @@ You can also double-click \`START.bat\`.
 4. Open \`.env\` (the first run creates it from \`.env.example\`) and add your Gemini API key to \`GEMINI_API_KEY\`.
 5. Run \`npm run start\`.
 
-Gemini is used for script generation and needs a Gemini API key. Its free-tier availability and rate limits depend on Google's current model/account terms. The default TTS provider is Edge TTS and does not need a separate key, Google Cloud project, billing account or credit card.
+Gemini is used for script generation and needs a Gemini API key. The default model is `gemini-3.5-flash-lite`; if it fails, the app tries `gemini-3.8-flash`, then `gemini-4-hydrogen`. Change the ordered list in `.env` with `GEMINI_FALLBACK_MODELS` if your Google AI Studio project does not have access to one of them. Model access and quota depend on your Google project. Its free-tier availability and rate limits depend on Google's current model/account terms. The default TTS provider is Edge TTS and does not need a separate key, Google Cloud project, billing account or credit card.
 
 ## Voice provider options
 
@@ -40,7 +40,7 @@ Default Edge voices are configured for Burmese, Thai and Simplified Chinese in \
 - \`output/work/<episode>/<language>/\`: combined audio, subtitles and generated background.
 - \`output/videos/\`: vertical 1080×1920 MP4 videos.
 
-Completed audio lines are retained and skipped on reruns so a partial batch can resume.
+Completed audio lines are retained and skipped on reruns so a partial episode can resume. A run never processes more than one episode.
 
 ## Important
 
