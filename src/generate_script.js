@@ -108,7 +108,7 @@ Rules:
     }
     for (const [index, line] of script.lines.entries()) {
       if (!["A", "B"].includes(line.speaker)) throw new Error(`Line ${index + 1}: speaker must be A or B.`);
-      for (const field of ["my", "th", "zh", "pinyin"]) {
+      for (const field of ["my", "th", "th_pronunciation_my", "zh", "pinyin"]) {
         if (typeof line[field] !== "string" || !line[field].trim()) {
           throw new Error(`Line ${index + 1}: missing ${field}.`);
         }
