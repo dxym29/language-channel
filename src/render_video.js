@@ -51,12 +51,12 @@ for(const file of files){
    if(!fs.existsSync(clip)||fs.statSync(clip).size<1000)throw new Error("Missing "+lang+" voice for "+spec.id+" line "+(i+1)+". Run npm run tts again.");
    const d=duration(clip);audioParts.push(clip);
    const thai=esc(line.th),thaiMy=esc(line.my),zh=esc(line.zh),py=esc(line.pinyin);
-   const label=lang==="th"?"{\\c&H8CEBFF&}THAI":"{\\c&H8CEBFF&}中文";
+   const label=lang==="th"?"{\\c&H8CEBFF&}"+speaker+" • THAI":"{\\c&H8CEBFF&}"+speaker+" • 中文";
    const body=lang==="th"
     ? label+"  {\\c&HFFFFFF&}"+thai+"\\N{\\c&H91F0C2&}မြန်မာ: "+thaiMy
     : label+"  {\\c&HFFFFFF&}"+zh+"\\N{\\c&H78DFFF&}Pinyin: "+py+"\\N{\\c&H91F0C2&}မြန်မာ: "+thaiMy;
    events.push("Dialogue: 0,"+assTime(cursor+0.02)+","+assTime(cursor+Math.max(0.35,d-0.03))+",Caption,,0,0,0,,"+body);
-   events.push("Dialogue: 0,"+assTime(cursor)+","+assTime(cursor+Math.max(0.35,d)), "Speaker,,0,0,0,,"+speaker);
+ 
    cursor+=d;
   }
  }
