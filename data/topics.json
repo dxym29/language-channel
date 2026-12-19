@@ -2,8 +2,71 @@
   {
     "id": "ep_001_cafe",
     "scene": "coffee_shop",
-    "background": "assets/bg_cafe.png",
-    "topic": "A customer asks for less ice in a drink. The shop worker politely confirms.",
-    "prompt_my": "ကော်ဖီဆိုင်မှာ ရေခဲနည်းနည်းပဲ ထည့်ပေးဖို့ ယဉ်ကျေးစွာ တောင်းဆိုတဲ့ အခြေအနေ"
+    "background": "cafe",
+    "topic": "A customer asks for less ice and less sugar in a drink. The shop worker politely confirms.",
+    "prompt_my": "ကော်ဖီဆိုင်မှာ ရေခဲနည်းနည်း၊ သကြားနည်းနည်းပဲ ထည့်ပေးဖို့ ယဉ်ကျေးစွာ တောင်းဆိုခြင်း"
+  },
+  {
+    "id": "ep_002_greeting",
+    "scene": "daily_greeting",
+    "background": "city_park",
+    "topic": "Two friends greet each other, ask how they are and say they are doing well.",
+    "prompt_my": "သူငယ်ချင်းနှစ်ယောက် တွေ့ဆုံနှုတ်ဆက်ပြီး နေကောင်းလား မေးမြန်းခြင်း"
+  },
+  {
+    "id": "ep_003_shopping",
+    "scene": "shopping",
+    "background": "market",
+    "topic": "A customer asks the price of an item, asks for a small discount and decides to buy it.",
+    "prompt_my": "ဈေးဝယ်ရာတွင် ပစ္စည်းဈေးမေးခြင်း၊ ဈေးလျှော့တောင်းခြင်းနှင့် ဝယ်ယူခြင်း"
+  },
+  {
+    "id": "ep_004_directions",
+    "scene": "asking_directions",
+    "background": "street",
+    "topic": "A visitor asks how to get to the nearest train station. A local gives simple directions.",
+    "prompt_my": "လမ်းမသိသူတစ်ယောက်က အနီးဆုံးရထားဘူတာကို ဘယ်လိုသွားရမလဲ မေးမြန်းခြင်း"
+  },
+  {
+    "id": "ep_005_taxi",
+    "scene": "taxi_ride",
+    "background": "taxi",
+    "topic": "A passenger tells a taxi driver the destination and asks the driver to stop near the entrance.",
+    "prompt_my": "တက္ကစီစီးရာတွင် သွားလိုသည့်နေရာပြောပြီး ဝင်ပေါက်အနီး ရပ်ပေးရန် တောင်းဆိုခြင်း"
+  },
+  {
+    "id": "ep_006_restaurant",
+    "scene": "restaurant",
+    "background": "restaurant",
+    "topic": "A diner orders two dishes, asks for water and requests the bill after eating.",
+    "prompt_my": "စားသောက်ဆိုင်တွင် ဟင်းပွဲမှာယူခြင်း၊ ရေတောင်းခြင်းနှင့် ဘေလ်ရှင်းခြင်း"
+  },
+  {
+    "id": "ep_007_hotel",
+    "scene": "hotel_checkin",
+    "background": "hotel",
+    "topic": "A guest checks in, gives a booking name and asks what time breakfast is served.",
+    "prompt_my": "ဟိုတယ် check-in ဝင်ရာတွင် booking အမည်ပြောပြီး မနက်စာအချိန် မေးမြန်းခြင်း"
+  },
+  {
+    "id": "ep_008_time",
+    "scene": "asking_time",
+    "background": "bus_stop",
+    "topic": "One person asks the current time and whether the next bus will arrive soon.",
+    "prompt_my": "အချိန်မေးမြန်းပြီး နောက်လာမည့် ဘတ်စ်ကား ဘယ်တော့ရောက်မလဲ မေးခြင်း"
+  },
+  {
+    "id": "ep_009_weather",
+    "scene": "weather",
+    "background": "street_rain",
+    "topic": "Two people talk about the rain and suggest waiting until it stops.",
+    "prompt_my": "မိုးရွာနေသည့်အကြောင်း ပြောဆိုပြီး မိုးတိတ်သည်အထိ စောင့်ရန် အကြံပြုခြင်း"
+  },
+  {
+    "id": "ep_010_help",
+    "scene": "asking_for_help",
+    "background": "library",
+    "topic": "A person asks for help finding a place and the other person offers to show the way.",
+    "prompt_my": "နေရာတစ်ခု ရှာမတွေ့သူက အကူအညီတောင်းပြီး တစ်ဖက်လူက လမ်းပြပေးခြင်း"
   }
 ]
