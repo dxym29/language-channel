@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const API_KEY = process.env.GEMINI_API_KEY;
-const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+const MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
 const VOICE_A = process.env.TTS_VOICE_A || "Puck";
 const VOICE_B = process.env.TTS_VOICE_B || "Kore";
 const SCRIPT_DIR = "output/scripts";
@@ -24,54 +24,55 @@ const LANGUAGES = [
 ];
 
 const MOOD_STYLES = {
-  neutral: "Speak naturally and clearly at a moderate conversational pace.",
-  smile: "Speak warmly with a friendly smile in the voice.",
-  surprised: "Use a gently surprised but natural conversational tone.",
-  thinking: "Speak thoughtfully and slightly slower.",
-  happy: "Use a cheerful, upbeat and friendly tone."
+  neutral: "Natural, clear, friendly conversational delivery at a moderate pace.",
+  smile: "Warm, lightly smiling and friendly delivery.",
+  surprised: "Gently surprised, expressive but not exaggerated.",
+  thinking: "Thoughtful, slightly slower conversational delivery.",
+  happy: "Cheerful, upbeat and friendly delivery."
 };
 
-function makePrompt(text, lang, mood) {
-  return [
-    `Speak the following text in ${lang}.`,
-    MOOD_STYLES[mood] || MOOD_STYLES.neutral,
-    "Read exactly the supplied text. Do not translate, explain, or add an introduction.",
-    text
-  ].join("\n");
-}
-
-async function synthesize(spec, line, index, lang) {
-  const speaker = line.speaker === "B" ? "B" : "A";
-  const voiceName = speaker === "A" ? VOICE_A : VOICE_B;
-  const outputName = `${spec.id}_l${String(index + 1).padStart(2, "0")}_${lang.key}.wav`;
-  const outputPath = path.join(AUDIO_DIR, outputName);
-
+async function synthesize(spec, lang) {
+  const outputPath = path.join(AUDIO_DIR, `${spec.id}_${lang.key}.wav`);
   if (fs.existsSync(outputPath)) {
-    console.log(`[SKIP] ${outputName} already exists`);
+    console.log(`[SKIP] ${outputPath} already exists`);
     return;
   }
 
-  const spokenText = String(line[lang.key] || "").trim();
-  if (!spokenText) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
+  const parts = spec.lines.map((line, index) => {
+    const text = String(line[lang.key] || "").trim();
+    if (!text) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
+    const speaker = line.speaker === "B" ? "B" : "A";
+    return {
+      text,
+      speechMetadata: {
+        speaker,
+        style: MOOD_STYLES[line.mood] || MOOD_STYLES.neutral
+      }
+    };
+  });
 
+  const request = {
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: [
+            { speaker: "A", voiceConfig: { voice: VOICE_A } },
+            { speaker: "B", voiceConfig: { voice: VOICE_B } }
+          ]
+        }
+      }
+    }
+  };
+
+  console.log(`[TTS] ${spec.id} — ${lang.label} using ${MODEL}`);
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(API_KEY)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{ text: makePrompt(spokenText, lang.label, line.mood) }]
-        }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName }
-            }
-          }
-        }
-      })
+      body: JSON.stringify(request)
     }
   );
 
@@ -87,37 +88,12 @@ async function synthesize(spec, line, index, lang) {
   }
 
   const audio = Buffer.from(audioPart.inlineData.data, "base64");
-  if (audio.length < 1000) throw new Error("Audio output is unexpectedly short.");
-  const mime = audioPart.inlineData.mimeType || "";
-  let wav = audio;
-
-  // Gemini TTS commonly returns raw 24 kHz, 16-bit mono PCM (audio/L16).
-  // Wrap raw PCM in a WAV container so Windows players and FFmpeg can read it.
-  if (audio.subarray(0, 4).toString("ascii") !== "RIFF") {
-    const sampleRateMatch = mime.match(/rate=(\\d+)/i);
-    const sampleRate = sampleRateMatch ? Number(sampleRateMatch[1]) : 24000;
-    const header = Buffer.alloc(44);
-    const channels = 1;
-    const bits = 16;
-    const blockAlign = channels * bits / 8;
-    header.write("RIFF", 0);
-    header.writeUInt32LE(36 + audio.length, 4);
-    header.write("WAVE", 8);
-    header.write("fmt ", 12);
-    header.writeUInt32LE(16, 16);
-    header.writeUInt16LE(1, 20);
-    header.writeUInt16LE(channels, 22);
-    header.writeUInt32LE(sampleRate, 24);
-    header.writeUInt32LE(sampleRate * blockAlign, 28);
-    header.writeUInt16LE(blockAlign, 32);
-    header.writeUInt16LE(bits, 34);
-    header.write("data", 36);
-    header.writeUInt32LE(audio.length, 40);
-    wav = Buffer.concat([header, audio]);
+  if (audio.length < 1000 || audio.subarray(0, 4).toString("ascii") !== "RIFF") {
+    throw new Error("Gemini did not return a complete WAV file.");
   }
 
-  fs.writeFileSync(outputPath, wav);
-  console.log(`[SAVED] ${outputPath} — ${lang.label}, speaker ${speaker}, voice ${voiceName}, ${mime || "audio"}`);
+  fs.writeFileSync(outputPath, audio);
+  console.log(`[SAVED] ${outputPath} (${audio.length.toLocaleString()} bytes)`);
 }
 
 const files = fs.existsSync(SCRIPT_DIR)
@@ -132,21 +108,19 @@ if (!files.length) {
 let failures = 0;
 for (const file of files) {
   const spec = JSON.parse(fs.readFileSync(path.join(SCRIPT_DIR, file), "utf8"));
-  for (let index = 0; index < spec.lines.length; index++) {
-    for (const lang of LANGUAGES) {
-      try {
-        await synthesize(spec, spec.lines[index], index, lang);
-      } catch (error) {
-        failures++;
-        console.error(`[ERROR] ${spec.id} line ${index + 1} ${lang.key}: ${error.message}`);
-      }
+  for (const lang of LANGUAGES) {
+    try {
+      await synthesize(spec, lang);
+    } catch (error) {
+      failures++;
+      console.error(`[ERROR] ${spec.id} / ${lang.key}: ${error.message}`);
     }
   }
 }
 
 if (failures) {
-  console.error(`TTS finished with ${failures} failed item(s). Successful audio files were retained.`);
+  console.error(`TTS finished with ${failures} failed language track(s). Successful WAV files were retained.`);
   process.exitCode = 1;
 } else {
-  console.log("All generated dialogue lines have Burmese, Thai and Chinese audio files.");
+  console.log("All three language dialogue WAV files are ready.");
 }
