@@ -1,6 +1,6 @@
 {
   "name": "language-channel",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "TH-ZH-MY cartoon dialogue video automation",
@@ -12,6 +12,7 @@
     "pipeline": "npm run gen && npm run tts"
   },
   "dependencies": {
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "node-edge-tts": "^1.2.12"
   }
 }
