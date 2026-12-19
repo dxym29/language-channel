@@ -1,37 +1,42 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 import dotenv from "dotenv";
 
 dotenv.config();
 
-function run(label, command, args) {
+function requireCommand(name) {
+  const r = spawnSync(name, ["-version"], { encoding: "utf8", windowsHide: true });
+  if (r.error || r.status !== 0) {
+    throw new Error(name + " is not installed or not on PATH. Install FFmpeg and reopen the terminal.");
+  }
+}
+function run(label, args) {
   console.log("\n" + "=".repeat(64));
   console.log(" " + label);
   console.log("=".repeat(64));
-  const result = spawnSync(command, args, { stdio: "inherit", shell: process.platform === "win32" });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${label} failed (exit code ${result.status}).`);
+  const r = spawnSync(process.execPath, args, { stdio: "inherit", windowsHide: true });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(label + " failed (exit code " + r.status + ").");
 }
 
 console.log("\nTH–ZH–MY Cartoon Language Video Maker");
-console.log("One command runs script generation, voice generation and video rendering.");
-console.log("First run only: add GEMINI_API_KEY to .env. Default voice provider is free Edge TTS.");
+console.log("One command: scripts → voices → vertical MP4 videos.");
+console.log("Default TTS is Edge TTS (no TTS API key).");
 
 if (!fs.existsSync(".env")) {
-  if (fs.existsSync(".env.example")) fs.copyFileSync(".env.example", ".env");
-  console.error("\nCreated .env from .env.example. Open .env, add your Gemini API key, then run npm run start again.");
+  fs.copyFileSync(".env.example", ".env");
+  console.error("\nCreated .env. Add your Gemini API key to GEMINI_API_KEY, save, then run npm run start again.");
   process.exit(1);
 }
-
 if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY.includes("put_your_")) {
-  console.error("\nGEMINI_API_KEY is not configured. Open .env and paste your Google AI Studio API key.");
+  console.error("\nGEMINI_API_KEY is missing. Open .env and add your Google AI Studio API key.");
   process.exit(1);
 }
+requireCommand("ffmpeg");
+requireCommand("ffprobe");
 
 fs.mkdirSync("output", { recursive: true });
-run("STEP 1/3 — Generate dialogue scripts", process.execPath, ["src/generate_script.js"]);
-run("STEP 2/3 — Generate voice audio", process.execPath, ["src/generate_audio.js"]);
-run("STEP 3/3 — Render vertical videos", process.execPath, ["src/render_video.js"]);
-
-console.log("\nALL DONE. Check output/videos for finished 1080x1920 MP4 files.");
+run("STEP 1/3 — Generate multilingual dialogue", ["src/generate_script.js"]);
+run("STEP 2/3 — Generate A/B voices in all three languages", ["src/generate_audio.js"]);
+run("STEP 3/3 — Render 1080×1920 videos with timed subtitles", ["src/render_video.js"]);
+console.log("\nALL DONE. Finished MP4 files are in output/videos.");
