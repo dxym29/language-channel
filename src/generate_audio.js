@@ -10,23 +10,23 @@ const voiceA = process.env.TTS_VOICE_A || "Puck";
 const voiceB = process.env.TTS_VOICE_B || "Kore";
 const scriptDir = path.join("output", "scripts");
 const audioDir = path.join("output", "audio");
-fs.mkdirSync(audioDir, { recursive: true });
 
 if (!apiKey || apiKey.includes("put_your_")) {
   console.error("GEMINI_API_KEY is missing. Add it to .env.");
   process.exit(1);
 }
 
+fs.mkdirSync(audioDir, { recursive: true });
+
 const languages = [
-  { key: "my", code: "my-MM", label: "Burmese" },
-  { key: "th", code: "th-TH", label: "Thai" },
-  { key: "zh", code: "zh-CN", label: "Simplified Chinese" }
+  { key: "my", label: "Burmese" },
+  { key: "th", label: "Thai" },
+  { key: "zh", label: "Mandarin Chinese" }
 ];
 
 function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitDepth = 16) {
   const bytesPerSample = bitDepth / 8;
   const blockAlign = channels * bytesPerSample;
-  const byteRate = sampleRate * blockAlign;
   const header = Buffer.alloc(44);
   header.write("RIFF", 0);
   header.writeUInt32LE(36 + pcm.length, 4);
@@ -36,7 +36,7 @@ function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitDepth = 16) {
   header.writeUInt16LE(1, 20);
   header.writeUInt16LE(channels, 22);
   header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt32LE(sampleRate * blockAlign, 28);
   header.writeUInt16LE(blockAlign, 32);
   header.writeUInt16LE(bitDepth, 34);
   header.write("data", 36);
@@ -44,80 +44,80 @@ function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitDepth = 16) {
   return Buffer.concat([header, pcm]);
 }
 
-function styleForMood(mood) {
-  const styles = {
-    neutral: "Speak naturally and clearly at a moderate conversational pace.",
-    smile: "Speak warmly with a friendly smile in the voice.",
-    surprised: "Use a gently surprised but natural conversational tone.",
-    thinking: "Speak thoughtfully, slightly slower, with a natural pause.",
-    happy: "Use a cheerful, upbeat, friendly conversational tone."
-  };
-  return styles[mood] || styles.neutral;
-}
+const moodStyles = {
+  neutral: "natural, clear, friendly conversational tone",
+  smile: "warm, lightly smiling, friendly tone",
+  surprised: "gently surprised, expressive but not exaggerated",
+  thinking: "thoughtful, slightly slower conversational delivery",
+  happy: "cheerful, upbeat and friendly tone"
+};
 
-async function makeAudio(spec, line, lineIndex, lang) {
+async function synthesizeLine(spec, line, index, lang) {
   const speaker = line.speaker === "B" ? "B" : "A";
   const voice = speaker === "A" ? voiceA : voiceB;
-  const fileName = `${spec.id}_l${String(lineIndex + 1).padStart(2, "0")}_${lang.key}.wav`;
+  const fileName = `${spec.id}_l${String(index + 1).padStart(2, "0")}_${lang.key}.wav`;
   const outputPath = path.join(audioDir, fileName);
+
   if (fs.existsSync(outputPath)) {
     console.log(`[SKIP] ${fileName}`);
     return;
   }
 
-  const spokenText = line[lang.key];
-  if (!spokenText || !String(spokenText).trim()) {
-    throw new Error(`Missing ${lang.key} text on line ${lineIndex + 1}`);
-  }
+  const spokenText = String(line[lang.key] || "").trim();
+  if (!spokenText) throw new Error(`Missing ${lang.key} text on line ${index + 1}`);
 
-  const prompt = [
-    `Read the following ${lang.label} text aloud. Speak only the supplied text; do not translate, paraphrase, add an introduction, or add extra words.`,
-    styleForMood(line.mood),
-    `Pronounce the text naturally in ${lang.label}.`,
-    String(spokenText).trim()
-  ].join("\n\n");
+  const style = moodStyles[line.mood] || moodStyles.neutral;
+  const input = [
+    `Read the following text in ${lang.label}.`,
+    `Delivery: ${style}.`,
+    "Speak only the exact text between the delimiters. Do not translate it, explain it, or add any words.",
+    "TEXT START",
+    spokenText,
+    "TEXT END"
+  ].join("\n");
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: voice }
-            }
-          }
-        }
-      })
-    }
-  );
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify({
+      model,
+      input,
+      response_format: {
+        type: "audio",
+        mime_type: "audio/l16",
+        sample_rate: 24000
+      },
+      generation_config: {
+        speech_config: [{ voice }]
+      }
+    })
+  });
 
   if (!response.ok) {
     throw new Error(`Gemini TTS HTTP ${response.status}: ${await response.text()}`);
   }
 
   const result = await response.json();
-  const candidate = result?.candidates?.[0];
-  const audioPart = candidate?.content?.parts?.find(p => p.inlineData?.data);
-  if (!audioPart) {
-    throw new Error(`No audio returned; finishReason=${candidate?.finishReason || "unknown"}`);
+  const encoded = result?.output_audio?.data;
+  if (!encoded) {
+    throw new Error(`Gemini returned no output_audio data: ${JSON.stringify(result).slice(0, 700)}`);
   }
 
-  const pcm = Buffer.from(audioPart.inlineData.data, "base64");
-  const wav = pcmToWav(pcm);
-  fs.writeFileSync(outputPath, wav);
-  console.log(`[SAVED] ${outputPath} — speaker ${speaker}, voice ${voice}`);
+  const pcm = Buffer.from(encoded, "base64");
+  if (pcm.length < 1000) throw new Error("Returned audio is unexpectedly short.");
+  fs.writeFileSync(outputPath, pcmToWav(pcm));
+  console.log(`[SAVED] ${outputPath} (Speaker ${speaker}, voice ${voice})`);
 }
 
 const files = fs.existsSync(scriptDir)
-  ? fs.readdirSync(scriptDir).filter(f => f.endsWith(".json")).sort()
+  ? fs.readdirSync(scriptDir).filter(file => file.endsWith(".json")).sort()
   : [];
+
 if (!files.length) {
-  console.error("No generated scripts. Run npm run gen first.");
+  console.error("No dialogue JSON found. Run npm run gen first.");
   process.exit(1);
 }
 
@@ -127,18 +127,18 @@ for (const file of files) {
   for (let i = 0; i < spec.lines.length; i++) {
     for (const lang of languages) {
       try {
-        await makeAudio(spec, spec.lines[i], i, lang);
+        await synthesizeLine(spec, spec.lines[i], i, lang);
       } catch (error) {
         failures++;
-        console.error(`[ERROR] ${spec.id} line ${i + 1} ${lang.key}: ${error.message}`);
+        console.error(`[ERROR] ${spec.id}, line ${i + 1}, ${lang.key}: ${error.message}`);
       }
     }
   }
 }
 
 if (failures) {
-  console.error(`Audio generation completed with ${failures} failed item(s). Existing successful WAV files were preserved.`);
+  console.error(`TTS completed with ${failures} failed item(s). Successful WAV files were kept.`);
   process.exitCode = 1;
 } else {
-  console.log("All per-line audio files generated.");
+  console.log("All per-line Burmese, Thai and Chinese audio files are ready.");
 }
