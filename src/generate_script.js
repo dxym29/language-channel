@@ -5,7 +5,9 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const apiKey = process.env.GEMINI_API_KEY;
-const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const primaryModel = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const fallbackModels = (process.env.GEMINI_FALLBACK_MODELS || "gemini-3.8-flash,gemini-4-hydrogen").split(",").map(x => x.trim()).filter(Boolean);
+const models = [...new Set([primaryModel, ...fallbackModels])];
 if (!apiKey || apiKey.includes("put_your_")) {
   console.error("GEMINI_API_KEY is missing. Copy .env.example to .env and add your key.");
   process.exit(1);
@@ -20,14 +22,18 @@ function extractJson(text) {
   return JSON.parse(cleaned);
 }
 
-for (const topic of topics) {
+const topic = topics.find(item => !fs.existsSync(path.join("output", "videos", item.id + "_TH-ZH-MY.mp4")));
+if (!topic) { console.log("[DONE] All episodes already have videos. Nothing to generate."); process.exit(0); }
+console.log("[QUEUE] This run will process ONE episode only: " + topic.id);
+if (topic) {
   const outFile = path.join(outDir, `${topic.id}.json`);
   if (fs.existsSync(outFile)) {
     try {
       const existing = JSON.parse(fs.readFileSync(outFile, "utf8"));
       if (Array.isArray(existing.lines) && existing.lines.length >= 9) {
         console.log(`[SKIP] Already generated: ${outFile}`);
-        continue;
+        console.log("[SKIP] Script already exists; reuse it for this episode.");
+        process.exit(0);
       }
       // Replace the old short starter dialogue and its matching audio together.
       fs.rmSync(path.join("output", "audio", topic.id), { recursive: true, force: true });
@@ -75,33 +81,37 @@ Rules:
 `.trim();
 
   try {
-    console.log(`[GEN] ${topic.id} using ${model}`);
     const requestBody = JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: "application/json", temperature: 0.55 }
     });
-    let response;
-    for (let attempt = 1; attempt <= 4; attempt++) {
-      const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-        encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
-      response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: requestBody
-      });
-      if (response.ok || ![429, 500, 502, 503, 504].includes(response.status) || attempt === 4) break;
-      const waitMs = 1000 * (2 ** (attempt - 1));
-      console.warn("[RETRY] Gemini HTTP " + response.status + "; waiting " + waitMs + "ms (attempt " + attempt + "/4)");
-      await new Promise(resolve => setTimeout(resolve, waitMs));
+    let script = null;
+    let lastModelError = null;
+    for (const model of models) {
+      console.log("[GEN] " + topic.id + " using " + model);
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+          const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: requestBody, signal: AbortSignal.timeout(90000) });
+          if (!response.ok) { const body = await response.text(); const e = new Error("Gemini " + model + " HTTP " + response.status + ": " + body.slice(0, 900)); e.status = response.status; throw e; }
+          const payload = await response.json();
+          const raw = payload?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
+          if (!raw) throw new Error("Gemini " + model + " returned no text (empty or blocked candidate).");
+          script = extractJson(raw);
+          console.log("[MODEL OK] " + model);
+          break;
+        } catch (error) {
+          lastModelError = error;
+          const status = error.status;
+          const retryable = !status || [408, 429, 500, 502, 503, 504].includes(status);
+          if (retryable && attempt === 1) { console.warn("[RETRY] " + model + ": " + error.message.slice(0, 220)); await new Promise(resolve => setTimeout(resolve, 1800)); continue; }
+          console.warn("[FALLBACK] " + model + " failed: " + error.message.slice(0, 260));
+          break;
+        }
+      }
+      if (script) break;
     }
-    if (!response.ok) {
-      const body = await response.text();
-      throw new Error("Gemini API " + response.status + ": " + body);
-    }
-    const payload = await response.json();
-    const raw = payload?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
-    if (!raw) throw new Error("Gemini returned no text. Check candidate finishReason and safety feedback.");
-    const script = extractJson(raw);
+    if (!script) throw new Error("All Gemini models failed. Last error: " + (lastModelError?.message || "unknown error"));
 
     if (!Array.isArray(script.lines) || script.lines.length < 2) {
       throw new Error("Generated JSON does not contain at least two dialogue lines.");
