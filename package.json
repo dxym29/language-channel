@@ -1,0 +1,17 @@
+{
+  "name": "language-channel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TH-ZH-MY cartoon dialogue video automation",
+  "engines": { "node": ">=20.0.0" },
+  "scripts": {
+    "gen": "node src/generate_script.js",
+    "render": "node src/render_video.js",
+    "check": "node src/check_setup.js",
+    "pipeline": "npm run gen && npm run render"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7"
+  }
+}
