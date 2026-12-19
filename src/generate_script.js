@@ -66,26 +66,25 @@ Rules:
 
   try {
     console.log(`[GEN] ${topic.id} using ${model}`);
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.55
-          }
-        })
-      }
-    );
-
+    const requestBody = JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0.55 }
+    });
+    let response;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      response = await fetch(
+        \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(model)}:generateContent?key=\${encodeURIComponent(apiKey)}\`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: requestBody }
+      );
+      if (response.ok || ![429, 500, 502, 503, 504].includes(response.status) || attempt === 4) break;
+      const waitMs = 1000 * (2 ** (attempt - 1));
+      console.warn(\`[RETRY] Gemini HTTP \${response.status}; waiting \${waitMs}ms (attempt \${attempt}/4)\`);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
     if (!response.ok) {
       const body = await response.text();
-      throw new Error(`Gemini API ${response.status}: ${body}`);
+      throw new Error(\`Gemini API \${response.status}: \${body}\`);
     }
-
     const payload = await response.json();
     const raw = payload?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
     if (!raw) throw new Error("Gemini returned no text. Check candidate finishReason and safety feedback.");
