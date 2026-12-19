@@ -9,7 +9,7 @@ const PROVIDER = (process.env.TTS_PROVIDER || "edge").toLowerCase();
 const SCRIPT_DIR = "output/scripts";
 const AUDIO_DIR = "output/audio";
 const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL || "eleven_turbo_v2_5";
-const LANGUAGES = ["my", "th", "zh"];
+const LANGUAGES = ["th", "zh"];
 
 const EDGE_VOICES = {
   my: { A: process.env.EDGE_MY_A || "my-MM-ThihaNeural", B: process.env.EDGE_MY_B || "my-MM-NilarNeural" },
