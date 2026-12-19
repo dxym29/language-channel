@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const apiKey = process.env.GEMINI_API_KEY;
-const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 if (!apiKey || apiKey.includes("put_your_")) {
   console.error("GEMINI_API_KEY is missing. Copy .env.example to .env and add your key.");
   process.exit(1);
